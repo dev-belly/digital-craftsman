@@ -54,6 +54,7 @@ Page({
 
   onUnload() {
     this.archiveRevision = (this.archiveRevision || 0) + 1;
+    this.wxaCodeRevision = (this.wxaCodeRevision || 0) + 1;
   },
 
   refreshSession() {
@@ -157,6 +158,8 @@ Page({
 
   async loadWxaCode() {
     if (this.data.wxaCodeLoading || !this.uid || !this.sessionToken) return;
+    const revision = (this.wxaCodeRevision || 0) + 1;
+    this.wxaCodeRevision = revision;
     const envVersion = this.getEnvVersion();
     this.setData({
       wxaCodeLoading: true,
@@ -169,6 +172,7 @@ Page({
         name: 'genWxaCode',
         data: { uid: this.uid, sessionToken: this.sessionToken, envVersion },
       });
+      if (revision !== this.wxaCodeRevision) return;
       const result = res.result || {};
       if (auth.handleExpired(result)) return;
       if (result.code !== 0 || !result.tempURL) {
@@ -176,6 +180,7 @@ Page({
       }
       this.setData({ wxaCodeUrl: result.tempURL, wxaCodeLoading: false });
     } catch (error) {
+      if (revision !== this.wxaCodeRevision) return;
       console.error('小程序码加载失败', error);
       this.setData({
         wxaCodeUrl: '',
