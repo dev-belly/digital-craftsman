@@ -267,6 +267,8 @@ Page({
         wx.showToast({ title: result.msg || '邀约处理失败', icon: 'none' });
         return;
       }
+      // A refresh started before this write may still hold the old status.
+      this.archiveRevision = (this.archiveRevision || 0) + 1;
       const invitations = this.data.invitations.map((invitation) => (
         invitation._id === invitationId
           ? { ...invitation, status: action, ...invitationMeta(action) }
@@ -322,6 +324,8 @@ Page({
         wx.showToast({ title: result.msg || '申请失败', icon: 'none' });
         return;
       }
+      // Do not let an in-flight archive snapshot undo the confirmed application.
+      this.archiveRevision = (this.archiveRevision || 0) + 1;
       const opportunities = this.data.opportunities.map((job) => (
         job._id === jobId
           ? {
