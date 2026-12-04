@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
+const { setImmediate: flushCallbacks } = require('node:timers/promises');
 const { runInNewContext } = require('node:vm');
 
 const source = readFileSync(path.join(__dirname, '../miniprogram/pages/home/home.js'), 'utf8');
@@ -89,7 +90,32 @@ async function run() {
   await request;
   assert.deepEqual(expired.handledCodes, [401], 'a live response must still reach session handling');
 
-  console.log('Home QR lifecycle checks passed (5 scenarios).');
+  const returning = mountHome();
+  const previousCode = returning.page.loadWxaCode();
+  returning.page.onHide?.();
+  returning.page.onShow();
+  assert.equal(returning.pending[1].call.name, 'getArchive');
+  returning.pending[1].resolve({ result: { code: 0, data: { user: {} } } });
+  await flushCallbacks();
+  assert.equal(returning.pending[2]?.call.name, 'genWxaCode', 'returning home must start a new QR request');
+  returning.pending[0].resolve({ result: { code: 401 } });
+  await previousCode;
+  assert.deepEqual(returning.handledCodes, [0], 'the hidden request must not expire the active session');
+  assert.equal(returning.page.data.wxaCodeLoading, true);
+  returning.pending[2].resolve({ result: { code: 0, tempURL: 'test://after-return' } });
+  await flushCallbacks();
+  assert.equal(returning.page.data.wxaCodeUrl, 'test://after-return');
+  assert.equal(returning.page.data.wxaCodeLoading, false);
+
+  const hidden = mountHome();
+  hidden.page.onShow();
+  hidden.page.onHide?.();
+  hidden.pending[0].resolve({ result: { code: 0, data: { user: {} } } });
+  await flushCallbacks();
+  assert.equal(hidden.page.data.user, null, 'a late archive must not update the hidden page');
+  assert.equal(hidden.pending.length, 1, 'a late archive must not start QR generation');
+
+  console.log('Home QR lifecycle checks passed (7 scenarios).');
 }
 
 run().catch((error) => {

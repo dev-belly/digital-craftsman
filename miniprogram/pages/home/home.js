@@ -49,10 +49,19 @@ Page({
 
   onShow() {
     if (!this.refreshSession()) return;
+    if (this.data.wxaCodeLoading) this.setData({ wxaCodeLoading: false });
     this.loadData();
   },
 
+  onHide() {
+    this.invalidateReads();
+  },
+
   onUnload() {
+    this.invalidateReads();
+  },
+
+  invalidateReads() {
     this.archiveRevision = (this.archiveRevision || 0) + 1;
     this.wxaCodeRevision = (this.wxaCodeRevision || 0) + 1;
   },
