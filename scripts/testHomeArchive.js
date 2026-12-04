@@ -97,7 +97,23 @@ async function run() {
     assert.equal(page.data.user.name, 'Valid', 'failed writes must not discard a valid refresh');
     assert.equal(page.data.opportunities[0].applicationStatus, undefined);
   }
-  console.log('Home archive/write race checks passed (3 scenarios).');
+  for (const status of ['accepted', 'declined']) {
+    const { page, calls } = mountHome();
+    page.onShow();
+    page.applyJob(tap('job'));
+    const current = snapshot('Current', 'pending', status);
+    current.result.data.opportunities[0].applicationId = 'record';
+    calls[0].resolve(current);
+    await flushCallbacks();
+    assert.equal(page.data.opportunities[0].applicationStatus, status);
+    calls[1].resolve({ result: { code: 0, applicationId: 'record', status: 'pending' } });
+    await flushCallbacks();
+    assert.equal(page.data.opportunities[0].applicationId, 'record');
+    assert.equal(page.data.opportunities[0].applicationStatus, status, 'the late application reply must preserve the employer decision');
+    assert.equal(page.data.opportunities[0].applicationClass, status);
+    assert.equal(page.data.applyingJobId, '');
+  }
+  console.log('Home archive/write race checks passed (5 scenarios).');
 }
 
 run().catch((error) => {

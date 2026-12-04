@@ -326,16 +326,18 @@ Page({
       }
       // Do not let an in-flight archive snapshot undo the confirmed application.
       this.archiveRevision = (this.archiveRevision || 0) + 1;
-      const opportunities = this.data.opportunities.map((job) => (
-        job._id === jobId
-          ? {
-            ...job,
-            applicationId: result.applicationId || job.applicationId,
-            applicationStatus: result.status || 'pending',
-            ...applicationMeta(result.status || 'pending'),
-          }
-          : job
-      ));
+      const status = result.status || 'pending';
+      const opportunities = this.data.opportunities.map((job) => {
+        if (job._id !== jobId || job.applicationStatus === 'accepted' || job.applicationStatus === 'declined') {
+          return job;
+        }
+        return {
+          ...job,
+          applicationId: result.applicationId || job.applicationId,
+          applicationStatus: status,
+          ...applicationMeta(status),
+        };
+      });
       this.setData({ opportunities });
       wx.showToast({ title: result.duplicated ? '已经申请过了' : '申请已发送', icon: 'success' });
     } catch (error) {
