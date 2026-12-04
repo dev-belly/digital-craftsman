@@ -6,15 +6,22 @@ const { runInNewContext } = require('node:vm');
 
 const source = readFileSync(path.join(__dirname, '../miniprogram/pages/home/home.js'), 'utf8');
 
-function mountHome() {
+function mountHome({ deferConfirmation = false } = {}) {
   const calls = [];
+  const confirmations = [];
+  const writes = [];
+  const toasts = [];
+  const handledCodes = [];
   let definition;
   const wx = {
-    showModal: ({ success }) => success({ confirm: true }),
-    showToast() {},
+    showModal: ({ success }) => {
+      if (deferConfirmation) confirmations.push(success);
+      else success({ confirm: true });
+    },
+    showToast: (options) => toasts.push(options),
     cloud: {
       callFunction(call) {
-        return new Promise((resolve) => calls.push({ name: call.name, resolve }));
+        return new Promise((resolve, reject) => calls.push({ name: call.name, resolve, reject }));
       },
     },
   };
@@ -22,7 +29,10 @@ function mountHome() {
     getApp: () => ({ globalData: {} }),
     require: () => ({
       getSession: () => ({ uid: 'student', sessionToken: 'mock-token' }),
-      handleExpired: () => false,
+      handleExpired(result) {
+        handledCodes.push(result.code);
+        return [401, 403].includes(result.code);
+      },
     }),
     Page: (value) => { definition = value; },
     wx,
@@ -37,10 +47,13 @@ function mountHome() {
       opportunities: [{ _id: 'job', title: 'Mock', type: '实习' }],
       wxaCodeUrl: 'mock://existing',
     },
-    setData(patch) { Object.assign(this.data, patch); },
+    setData(patch) {
+      writes.push(patch);
+      Object.assign(this.data, patch);
+    },
   };
   page.onLoad();
-  return { page, calls };
+  return { page, calls, confirmations, writes, toasts, handledCodes };
 }
 
 function snapshot(name, invitationStatus, applicationStatus) {
@@ -113,7 +126,57 @@ async function run() {
     assert.equal(page.data.opportunities[0].applicationClass, status);
     assert.equal(page.data.applyingJobId, '');
   }
-  console.log('Home archive/write race checks passed (5 scenarios).');
+  {
+    const { page, calls, handledCodes, toasts } = mountHome();
+    page.respondInvitation(tap('invitation', 'accepted'));
+    calls[0].resolve({ result: { code: 403, msg: '无权处理该邀约' } });
+    await flushCallbacks();
+    assert.deepEqual(handledCodes, [], 'an invitation permission error must not start password setup');
+    assert.equal(toasts[0].title, '无权处理该邀约');
+    assert.equal(page.data.invitations[0].status, 'pending');
+    assert.equal(page.data.respondingInvitationId, '');
+  }
+  for (const [handler, event, busy] of [
+    ['respondInvitation', tap('invitation', 'accepted'), 'respondingInvitationId'],
+    ['applyJob', tap('job'), 'applyingJobId'],
+  ]) {
+    const leaving = mountHome();
+    leaving.page[handler](event);
+    leaving.page.onUnload();
+    const writesBeforeReply = leaving.writes.length;
+    leaving.calls[0].resolve({ result: { code: 401 } });
+    await flushCallbacks();
+    assert.deepEqual(leaving.handledCodes, [], 'a destroyed page cannot clear a later session');
+    assert.deepEqual(leaving.toasts, []);
+    assert.equal(leaving.writes.length, writesBeforeReply);
+
+    const failing = mountHome();
+    failing.page[handler](event);
+    failing.page.onUnload();
+    const writesBeforeFailure = failing.writes.length;
+    failing.calls[0].reject(new Error('offline'));
+    await flushCallbacks();
+    assert.deepEqual(failing.toasts, [], 'a failed request must not warn an unrelated page');
+    assert.equal(failing.writes.length, writesBeforeFailure);
+
+    const confirming = mountHome({ deferConfirmation: true });
+    confirming.page[handler](event);
+    confirming.page.onUnload();
+    confirming.confirmations[0]({ confirm: true });
+    assert.equal(confirming.calls.length, 0, 'confirmation after unload must not send a write');
+    assert.equal(confirming.page.data[busy], '');
+
+    const active = mountHome({ deferConfirmation: true });
+    active.page[handler](event);
+    active.page[handler](event);
+    for (const confirm of active.confirmations) confirm({ confirm: true });
+    assert.equal(active.calls.length, 1, 'only one pending confirmation can send a write');
+    active.calls[0].resolve({ result: { code: 401 } });
+    await flushCallbacks();
+    assert.deepEqual(active.handledCodes, [401], 'an active session expiry must still be handled');
+    assert.equal(active.page.data[busy], '');
+  }
+  console.log('Home archive/write race checks passed (14 scenarios).');
 }
 
 run().catch((error) => {

@@ -53,6 +53,7 @@ Page({
   },
 
   onUnload() {
+    this.unloaded = true;
     this.archiveRevision = (this.archiveRevision || 0) + 1;
   },
 
@@ -247,6 +248,7 @@ Page({
   },
 
   async submitInvitationResponse(invitationId, action) {
+    if (this.unloaded || this.data.respondingInvitationId) return;
     this.setData({
       respondingInvitationId: invitationId,
       respondingInvitationAction: action,
@@ -261,8 +263,10 @@ Page({
           action,
         },
       });
+      if (this.unloaded) return;
       const result = res.result || {};
-      if (auth.handleExpired(result)) return;
+      // This endpoint uses 403 for an invitation the student cannot handle.
+      if (result.code === 401 && auth.handleExpired(result)) return;
       if (result.code !== 0) {
         wx.showToast({ title: result.msg || '邀约处理失败', icon: 'none' });
         return;
@@ -277,13 +281,16 @@ Page({
       this.setData({ invitations });
       wx.showToast({ title: action === 'accepted' ? '已接受邀约' : '已婉拒邀约', icon: 'success' });
     } catch (error) {
+      if (this.unloaded) return;
       console.error('处理企业邀约失败', error);
       wx.showToast({ title: '服务暂时不可用，请重试', icon: 'none' });
     } finally {
-      this.setData({
-        respondingInvitationId: '',
-        respondingInvitationAction: '',
-      });
+      if (!this.unloaded) {
+        this.setData({
+          respondingInvitationId: '',
+          respondingInvitationAction: '',
+        });
+      }
     }
   },
 
@@ -307,6 +314,7 @@ Page({
   },
 
   async submitJobApplication(jobId) {
+    if (this.unloaded || this.data.applyingJobId) return;
     this.setData({ applyingJobId: jobId });
     try {
       const res = await wx.cloud.callFunction({
@@ -318,8 +326,9 @@ Page({
           message: '',
         },
       });
+      if (this.unloaded) return;
       const result = res.result || {};
-      if (auth.handleExpired(result)) return;
+      if (result.code === 401 && auth.handleExpired(result)) return;
       if (result.code !== 0) {
         wx.showToast({ title: result.msg || '申请失败', icon: 'none' });
         return;
@@ -341,10 +350,11 @@ Page({
       this.setData({ opportunities });
       wx.showToast({ title: result.duplicated ? '已经申请过了' : '申请已发送', icon: 'success' });
     } catch (error) {
+      if (this.unloaded) return;
       console.error('申请企业岗位失败', error);
       wx.showToast({ title: '申请服务暂时不可用', icon: 'none' });
     } finally {
-      this.setData({ applyingJobId: '' });
+      if (!this.unloaded) this.setData({ applyingJobId: '' });
     }
   },
 });
