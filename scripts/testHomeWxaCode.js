@@ -11,6 +11,8 @@ function mountHome() {
   const writes = [];
   const loggedErrors = [];
   const handledCodes = [];
+  const previews = [];
+  const toasts = [];
   let home;
   const auth = {
     getSession: () => ({ uid: 'student', sessionToken: 'test-token' }),
@@ -21,6 +23,8 @@ function mountHome() {
   };
   const wx = {
     getAccountInfoSync: () => ({ miniProgram: { envVersion: 'trial' } }),
+    previewImage: (request) => previews.push(request),
+    showToast: (request) => toasts.push(request),
     cloud: {
       callFunction(call) {
         return new Promise((resolve, reject) => pending.push({ call, resolve, reject }));
@@ -46,7 +50,7 @@ function mountHome() {
     },
   };
   page.onLoad();
-  return { page, pending, writes, loggedErrors, handledCodes };
+  return { page, pending, writes, loggedErrors, handledCodes, previews, toasts };
 }
 
 async function run() {
@@ -115,7 +119,31 @@ async function run() {
   assert.equal(hidden.page.data.user, null, 'a late archive must not update the hidden page');
   assert.equal(hidden.pending.length, 1, 'a late archive must not start QR generation');
 
-  console.log('Home QR lifecycle checks passed (7 scenarios).');
+  const preview = mountHome();
+  const original = preview.page.loadWxaCode();
+  preview.pending[0].resolve({ result: { code: 0, tempURL: 'test://expired' } });
+  await original;
+  preview.page.previewCode();
+  assert.equal(preview.previews[0].current, 'test://expired');
+  preview.previews[0].fail();
+  assert.equal(preview.page.data.wxaCodeUrl, '', 'failed preview must expose the regenerate control');
+  assert.ok(preview.page.data.wxaCodeError);
+  const regenerate = preview.page.loadWxaCode();
+  preview.page.handleWxaCodeError({ currentTarget: { dataset: { codeUrl: 'test://expired' } } });
+  assert.equal(preview.page.data.wxaCodeLoading, true, 'a stale image error must leave the retry in flight');
+  preview.pending[1].resolve({ result: { code: 0, tempURL: 'test://regenerated' } });
+  await regenerate;
+  assert.equal(preview.page.data.wxaCodeUrl, 'test://regenerated');
+  preview.page.handleWxaCodeError({ currentTarget: { dataset: { codeUrl: 'test://expired' } } });
+  assert.equal(preview.page.data.wxaCodeUrl, 'test://regenerated', 'a stale image error must keep the current QR');
+
+  preview.page.previewCode();
+  preview.page.onHide();
+  preview.previews[1].fail();
+  assert.equal(preview.page.data.wxaCodeUrl, 'test://regenerated', 'a preview failure from the hidden tab is stale');
+  assert.deepEqual(preview.toasts, []);
+
+  console.log('Home QR lifecycle checks passed (9 scenarios).');
 }
 
 run().catch((error) => {

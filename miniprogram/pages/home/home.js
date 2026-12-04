@@ -54,15 +54,16 @@ Page({
   },
 
   onHide() {
-    this.invalidateReads();
+    this.archiveRevision = (this.archiveRevision || 0) + 1;
+    this.invalidateWxaCode();
   },
 
   onUnload() {
-    this.invalidateReads();
+    this.archiveRevision = (this.archiveRevision || 0) + 1;
+    this.invalidateWxaCode();
   },
 
-  invalidateReads() {
-    this.archiveRevision = (this.archiveRevision || 0) + 1;
+  invalidateWxaCode() {
     this.wxaCodeRevision = (this.wxaCodeRevision || 0) + 1;
   },
 
@@ -200,21 +201,29 @@ Page({
   },
 
   previewCode() {
-    if (!this.data.wxaCodeUrl) {
+    const url = this.data.wxaCodeUrl;
+    if (!url) {
       this.loadWxaCode();
       return;
     }
+    const revision = this.wxaCodeRevision;
     wx.previewImage({
-      current: this.data.wxaCodeUrl,
-      urls: [this.data.wxaCodeUrl],
-      fail: () => wx.showToast({ title: '图片预览失败', icon: 'none' }),
+      current: url,
+      urls: [url],
+      fail: () => {
+        if (revision === this.wxaCodeRevision) this.discardWxaCode(url);
+      },
     });
   },
 
-  handleWxaCodeError() {
+  handleWxaCodeError(event) {
+    this.discardWxaCode(event.currentTarget.dataset.codeUrl);
+  },
+
+  discardWxaCode(url) {
+    if (!url || url !== this.data.wxaCodeUrl) return;
     this.setData({
       wxaCodeUrl: '',
-      wxaCodeLoading: false,
       wxaCodeError: '档案码图片加载失败，点击重新生成',
     });
   },
