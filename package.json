@@ -5,7 +5,7 @@
   "scripts": {
     "test": "node cloudfunctions/register/test-enterprise-registration.js && node cloudfunctions/recoverAccount/test-find-accounts.js && node cloudfunctions/sendInvitation/test-consent.js && node cloudfunctions/listTalents/test-visibility.js && node cloudfunctions/issueCertification/test-idempotency.js && node scripts/testSessionExpiry.js && node scripts/testLegacyHtml.js",
     "verify": "node scripts/verifyReleaseReadiness.js",
-    "check": "npm test && npm run verify"
+    "check": "npm test && node scripts/testHomeArchive.js && npm run verify"
   },
   "engines": {
     "node": ">=20"
