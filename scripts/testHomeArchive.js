@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
+const { setImmediate: flushCallbacks } = require('node:timers/promises');
 const { runInNewContext } = require('node:vm');
 
 const source = readFileSync(path.join(__dirname, '../miniprogram/pages/home/home.js'), 'utf8');
@@ -62,15 +63,15 @@ async function run() {
     assert.equal(calls[0].name, 'getArchive');
     assert.equal(calls[1].name, 'respondInvitation');
     calls[1].resolve({ result: { code: 0 } });
-    await Promise.resolve();
+    await flushCallbacks();
     assert.equal(page.data.invitations[0].status, 'accepted');
     calls[0].resolve(snapshot('Stale', 'pending'));
-    await Promise.resolve();
+    await flushCallbacks();
     assert.equal(page.data.invitations[0].status, 'accepted', 'late refresh must not undo invitation acceptance');
     assert.equal(page.data.user.name, 'Initial');
     page.retryLoad();
     calls[2].resolve(snapshot('Fresh', 'accepted'));
-    await Promise.resolve();
+    await flushCallbacks();
     assert.equal(page.data.user.name, 'Fresh', 'a later refresh must still apply');
   }
   {
@@ -79,9 +80,9 @@ async function run() {
     page.applyJob(tap('job'));
     assert.equal(calls[1].name, 'applyJob');
     calls[1].resolve({ result: { code: 0, applicationId: 'record', status: 'pending' } });
-    await Promise.resolve();
+    await flushCallbacks();
     calls[0].resolve(snapshot('Stale', 'pending'));
-    await Promise.resolve();
+    await flushCallbacks();
     assert.equal(page.data.opportunities[0].applicationId, 'record', 'late refresh must not undo job application');
     assert.equal(page.data.opportunities[0].applicationStatus, 'pending');
   }
@@ -90,9 +91,9 @@ async function run() {
     page.onShow();
     page.applyJob(tap('job'));
     calls[1].resolve({ result: { code: 500 } });
-    await Promise.resolve();
+    await flushCallbacks();
     calls[0].resolve(snapshot('Valid', 'pending'));
-    await Promise.resolve();
+    await flushCallbacks();
     assert.equal(page.data.user.name, 'Valid', 'failed writes must not discard a valid refresh');
     assert.equal(page.data.opportunities[0].applicationStatus, undefined);
   }
