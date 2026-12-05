@@ -22,6 +22,18 @@ function formatDate(value) {
   return `${date.getMonth() + 1}月${date.getDate()}日`;
 }
 
+function stageProgress(stages) {
+  const currentStage = stages.find((stage) => stage.status === 'doing')
+    || stages.find((stage) => stage.status === 'pending')
+    || stages[stages.length - 1]
+    || null;
+  return {
+    stages,
+    currentStage,
+    completedStageCount: stages.filter((stage) => stage.status === 'done').length,
+  };
+}
+
 Page({
   data: {
     user: null,
@@ -60,6 +72,7 @@ Page({
   },
 
   onUnload() {
+    this.unloaded = true;
     this.archiveRevision = (this.archiveRevision || 0) + 1;
     this.invalidateWxaCode();
   },
@@ -118,16 +131,11 @@ Page({
           : job.type === '正式岗位' ? 'fulltime' : 'intern',
         ...applicationMeta(job.applicationStatus),
       }));
-      const currentStage = stages.find((stage) => stage.status === 'doing')
-        || stages.find((stage) => stage.status === 'pending')
-        || stages[stages.length - 1]
-        || null;
-
       app.globalData.user = user;
       this.setData({
         user,
         userInitial: (user.name || '匠').slice(0, 1),
-        stages,
+        ...stageProgress(stages),
         invitations,
         opportunities,
         stats: {
@@ -135,8 +143,6 @@ Page({
           certifications: (archive.certifications || []).length,
           evaluations: (archive.evaluations || []).length,
         },
-        currentStage,
-        completedStageCount: stages.filter((stage) => stage.status === 'done').length,
         loading: false,
         error: '',
       });
@@ -279,6 +285,7 @@ Page({
   },
 
   async submitInvitationResponse(invitationId, action) {
+    if (this.unloaded || this.data.respondingInvitationId) return;
     this.setData({
       respondingInvitationId: invitationId,
       respondingInvitationAction: action,
@@ -293,27 +300,42 @@ Page({
           action,
         },
       });
+      if (this.unloaded) return;
       const result = res.result || {};
-      if (auth.handleExpired(result)) return;
+      // This endpoint uses 403 for an invitation the student cannot handle.
+      if (result.code === 401 && auth.handleExpired(result)) return;
       if (result.code !== 0) {
         wx.showToast({ title: result.msg || '邀约处理失败', icon: 'none' });
         return;
       }
+      // A refresh started before this write may still hold the old status.
+      this.archiveRevision = (this.archiveRevision || 0) + 1;
       const invitations = this.data.invitations.map((invitation) => (
         invitation._id === invitationId
           ? { ...invitation, status: action, ...invitationMeta(action) }
           : invitation
       ));
-      this.setData({ invitations });
+      const patch = { invitations };
+      if (result.talentStageCompleted === true) {
+        // The cloud transaction confirms this stage with the invitation response.
+        const stages = this.data.stages.map((stage) => (
+          stage.stage === '人才' ? { ...stage, status: 'done' } : stage
+        ));
+        Object.assign(patch, stageProgress(stages));
+      }
+      this.setData(patch);
       wx.showToast({ title: action === 'accepted' ? '已接受邀约' : '已婉拒邀约', icon: 'success' });
     } catch (error) {
+      if (this.unloaded) return;
       console.error('处理企业邀约失败', error);
       wx.showToast({ title: '服务暂时不可用，请重试', icon: 'none' });
     } finally {
-      this.setData({
-        respondingInvitationId: '',
-        respondingInvitationAction: '',
-      });
+      if (!this.unloaded) {
+        this.setData({
+          respondingInvitationId: '',
+          respondingInvitationAction: '',
+        });
+      }
     }
   },
 
@@ -337,6 +359,7 @@ Page({
   },
 
   async submitJobApplication(jobId) {
+    if (this.unloaded || this.data.applyingJobId) return;
     this.setData({ applyingJobId: jobId });
     try {
       const res = await wx.cloud.callFunction({
@@ -348,29 +371,35 @@ Page({
           message: '',
         },
       });
+      if (this.unloaded) return;
       const result = res.result || {};
-      if (auth.handleExpired(result)) return;
+      if (result.code === 401 && auth.handleExpired(result)) return;
       if (result.code !== 0) {
         wx.showToast({ title: result.msg || '申请失败', icon: 'none' });
         return;
       }
-      const opportunities = this.data.opportunities.map((job) => (
-        job._id === jobId
-          ? {
-            ...job,
-            applicationId: result.applicationId || job.applicationId,
-            applicationStatus: result.status || 'pending',
-            ...applicationMeta(result.status || 'pending'),
-          }
-          : job
-      ));
+      // Do not let an in-flight archive snapshot undo the confirmed application.
+      this.archiveRevision = (this.archiveRevision || 0) + 1;
+      const status = result.status || 'pending';
+      const opportunities = this.data.opportunities.map((job) => {
+        if (job._id !== jobId || job.applicationStatus === 'accepted' || job.applicationStatus === 'declined') {
+          return job;
+        }
+        return {
+          ...job,
+          applicationId: result.applicationId || job.applicationId,
+          applicationStatus: status,
+          ...applicationMeta(status),
+        };
+      });
       this.setData({ opportunities });
       wx.showToast({ title: result.duplicated ? '已经申请过了' : '申请已发送', icon: 'success' });
     } catch (error) {
+      if (this.unloaded) return;
       console.error('申请企业岗位失败', error);
       wx.showToast({ title: '申请服务暂时不可用', icon: 'none' });
     } finally {
-      this.setData({ applyingJobId: '' });
+      if (!this.unloaded) this.setData({ applyingJobId: '' });
     }
   },
 });

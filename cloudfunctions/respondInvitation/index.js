@@ -111,11 +111,20 @@ exports.main = async (event) => {
       if (!invitation || invitation.uid !== uid) {
         return { code: 403, msg: '无权处理该邀约' };
       }
+      const stageRef = action === 'accepted'
+        ? transaction.collection('stages').doc(`${uid}-stage-5`)
+        : null;
       if (invitation.status && invitation.status !== 'pending') {
-        if (invitation.status === action) {
-          return { code: 0, status: action, msg: '该邀约已处理' };
+        if (invitation.status !== action) {
+          return { code: 409, msg: '该邀约已经处理，无法重复操作' };
         }
-        return { code: 409, msg: '该邀约已经处理，无法重复操作' };
+        const stage = stageRef && await getInTx(transaction, stageRef);
+        return {
+          code: 0,
+          status: action,
+          talentStageCompleted: Boolean(stage && stage.status === 'done'),
+          msg: '该邀约已处理',
+        };
       }
 
       const now = new Date();
@@ -130,7 +139,7 @@ exports.main = async (event) => {
       let talentStageCompleted = false;
       // 接受邀约本身不能越过前四个成长阶段。只有学习、认证、作品、企业好评
       // 均已完成且学生主动开放人才池时，才在同一事务内点亮“人才”阶段。
-      if (action === 'accepted') {
+      if (stageRef) {
         const prerequisiteRefs = [1, 2, 3, 4].map((number) => (
           transaction.collection('stages').doc(`${uid}-stage-${number}`)
         ));
@@ -141,7 +150,6 @@ exports.main = async (event) => {
         const eligible = Boolean(user && user.talentPoolVisible
           && prerequisites.every((stage) => stage && stage.status === 'done'));
         if (eligible) {
-          const stageRef = transaction.collection('stages').doc(`${uid}-stage-5`);
           const stage = await getInTx(transaction, stageRef);
           if (stage) {
             if (stage.status !== 'done') {

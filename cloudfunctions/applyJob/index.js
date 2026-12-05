@@ -69,11 +69,8 @@ exports.main = async (event) => {
       const job = jobRes.data;
       const user = userRes.data;
       const existing = existingRes.data;
-      if (!job || job.status !== 'open') {
-        return { code: 404, msg: '该岗位已下线或不存在' };
-      }
-      if (!user) return { code: 404, msg: '学生档案不存在' };
-      if (existing) {
+      // 重试时可以确认已提交的申请，即使岗位后来下线。
+      if (existing && user) {
         return {
           code: 0,
           msg: '你已经申请过这个岗位',
@@ -82,6 +79,10 @@ exports.main = async (event) => {
           duplicated: true,
         };
       }
+      if (!job || job.status !== 'open') {
+        return { code: 404, msg: '该岗位已下线或不存在' };
+      }
+      if (!user) return { code: 404, msg: '学生档案不存在' };
 
       const now = new Date();
       await transaction.collection('job_applications').doc(applicationId).set({
