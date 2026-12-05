@@ -22,6 +22,18 @@ function formatDate(value) {
   return `${date.getMonth() + 1}月${date.getDate()}日`;
 }
 
+function stageProgress(stages) {
+  const currentStage = stages.find((stage) => stage.status === 'doing')
+    || stages.find((stage) => stage.status === 'pending')
+    || stages[stages.length - 1]
+    || null;
+  return {
+    stages,
+    currentStage,
+    completedStageCount: stages.filter((stage) => stage.status === 'done').length,
+  };
+}
+
 Page({
   data: {
     user: null,
@@ -107,16 +119,11 @@ Page({
           : job.type === '正式岗位' ? 'fulltime' : 'intern',
         ...applicationMeta(job.applicationStatus),
       }));
-      const currentStage = stages.find((stage) => stage.status === 'doing')
-        || stages.find((stage) => stage.status === 'pending')
-        || stages[stages.length - 1]
-        || null;
-
       app.globalData.user = user;
       this.setData({
         user,
         userInitial: (user.name || '匠').slice(0, 1),
-        stages,
+        ...stageProgress(stages),
         invitations,
         opportunities,
         stats: {
@@ -124,8 +131,6 @@ Page({
           certifications: (archive.certifications || []).length,
           evaluations: (archive.evaluations || []).length,
         },
-        currentStage,
-        completedStageCount: stages.filter((stage) => stage.status === 'done').length,
         loading: false,
         error: '',
       });
@@ -278,7 +283,15 @@ Page({
           ? { ...invitation, status: action, ...invitationMeta(action) }
           : invitation
       ));
-      this.setData({ invitations });
+      const patch = { invitations };
+      if (result.talentStageCompleted === true) {
+        // The cloud transaction confirms this stage with the invitation response.
+        const stages = this.data.stages.map((stage) => (
+          stage.stage === '人才' ? { ...stage, status: 'done' } : stage
+        ));
+        Object.assign(patch, stageProgress(stages));
+      }
+      this.setData(patch);
       wx.showToast({ title: action === 'accepted' ? '已接受邀约' : '已婉拒邀约', icon: 'success' });
     } catch (error) {
       if (this.unloaded) return;

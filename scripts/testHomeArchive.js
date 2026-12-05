@@ -99,6 +99,32 @@ async function run() {
     assert.equal(page.data.opportunities[0].applicationId, 'record', 'late refresh must not undo job application');
     assert.equal(page.data.opportunities[0].applicationStatus, 'pending');
   }
+  for (const talentStageCompleted of [true, false]) {
+    const { page, calls } = mountHome();
+    const previousArchive = snapshot('Current', 'pending');
+    previousArchive.result.data.stages = [
+      ...['学习', '认证', '作品', '企业好评'].map((stage) => ({ stage, status: 'done' })),
+      { stage: '人才', status: 'pending' },
+    ];
+    page.onShow();
+    calls[0].resolve(previousArchive);
+    await flushCallbacks();
+    assert.equal(page.data.completedStageCount, 4);
+
+    page.retryLoad();
+    page.respondInvitation(tap('invitation', 'accepted'));
+    assert.equal(calls[1].name, 'getArchive');
+    assert.equal(calls[2].name, 'respondInvitation');
+    calls[2].resolve({ result: { code: 0, status: 'accepted', talentStageCompleted } });
+    await flushCallbacks();
+    calls[1].resolve(previousArchive);
+    await flushCallbacks();
+
+    assert.equal(page.data.invitations[0].status, 'accepted');
+    assert.equal(page.data.completedStageCount, talentStageCompleted ? 5 : 4);
+    assert.equal(page.data.currentStage.stage, '人才');
+    assert.equal(page.data.currentStage.status, talentStageCompleted ? 'done' : 'pending');
+  }
   {
     const { page, calls } = mountHome();
     page.onShow();
@@ -176,7 +202,7 @@ async function run() {
     assert.deepEqual(active.handledCodes, [401], 'an active session expiry must still be handled');
     assert.equal(active.page.data[busy], '');
   }
-  console.log('Home archive/write race checks passed (14 scenarios).');
+  console.log('Home archive/write race checks passed (16 scenarios).');
 }
 
 run().catch((error) => {
