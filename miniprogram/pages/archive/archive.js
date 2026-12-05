@@ -46,7 +46,7 @@ function parseUidFromOptions(options) {
   const raw = options && (options.uid || options.scene);
   if (!raw) return '';
   let text = decodeValue(raw);
-  const match = text.match(/[?&#]uid=([^&#]+)/i);
+  const match = text.match(/(?:^|[?&#])uid=([^&#]+)/i);
   if (match) text = decodeValue(match[1]);
   return text.trim();
 }
