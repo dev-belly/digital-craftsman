@@ -35,6 +35,7 @@ Page({
     loading: true,
     error: '',
     wxaCodeUrl: '',
+    wxaCodeImageRevision: 0,
     wxaCodeLoading: false,
     wxaCodeError: '',
     codeVersionLabel: '',
@@ -49,11 +50,22 @@ Page({
 
   onShow() {
     if (!this.refreshSession()) return;
+    if (this.data.wxaCodeLoading) this.setData({ wxaCodeLoading: false });
     this.loadData();
+  },
+
+  onHide() {
+    this.archiveRevision = (this.archiveRevision || 0) + 1;
+    this.invalidateWxaCode();
   },
 
   onUnload() {
     this.archiveRevision = (this.archiveRevision || 0) + 1;
+    this.invalidateWxaCode();
+  },
+
+  invalidateWxaCode() {
+    this.wxaCodeRevision = (this.wxaCodeRevision || 0) + 1;
   },
 
   refreshSession() {
@@ -157,6 +169,8 @@ Page({
 
   async loadWxaCode() {
     if (this.data.wxaCodeLoading || !this.uid || !this.sessionToken) return;
+    const revision = (this.wxaCodeRevision || 0) + 1;
+    this.wxaCodeRevision = revision;
     const envVersion = this.getEnvVersion();
     this.setData({
       wxaCodeLoading: true,
@@ -169,13 +183,19 @@ Page({
         name: 'genWxaCode',
         data: { uid: this.uid, sessionToken: this.sessionToken, envVersion },
       });
+      if (revision !== this.wxaCodeRevision) return;
       const result = res.result || {};
       if (auth.handleExpired(result)) return;
       if (result.code !== 0 || !result.tempURL) {
         throw new Error(result.msg || '暂时无法生成小程序码');
       }
-      this.setData({ wxaCodeUrl: result.tempURL, wxaCodeLoading: false });
+      this.setData({
+        wxaCodeUrl: result.tempURL,
+        wxaCodeImageRevision: revision,
+        wxaCodeLoading: false,
+      });
     } catch (error) {
+      if (revision !== this.wxaCodeRevision) return;
       console.error('小程序码加载失败', error);
       this.setData({
         wxaCodeUrl: '',
@@ -186,21 +206,33 @@ Page({
   },
 
   previewCode() {
-    if (!this.data.wxaCodeUrl) {
+    const url = this.data.wxaCodeUrl;
+    if (!url) {
       this.loadWxaCode();
       return;
     }
+    const revision = this.wxaCodeRevision;
     wx.previewImage({
-      current: this.data.wxaCodeUrl,
-      urls: [this.data.wxaCodeUrl],
-      fail: () => wx.showToast({ title: '图片预览失败', icon: 'none' }),
+      current: url,
+      urls: [url],
+      fail: () => {
+        if (revision === this.wxaCodeRevision) this.discardWxaCode(url);
+      },
     });
   },
 
-  handleWxaCodeError() {
+  handleWxaCodeError(event) {
+    const revision = Number(event.currentTarget.dataset.codeRevision);
+    // The cloud cache can return the same URL for a replacement image.
+    if (revision === this.data.wxaCodeImageRevision) {
+      this.discardWxaCode(this.data.wxaCodeUrl);
+    }
+  },
+
+  discardWxaCode(url) {
+    if (!url || url !== this.data.wxaCodeUrl) return;
     this.setData({
       wxaCodeUrl: '',
-      wxaCodeLoading: false,
       wxaCodeError: '档案码图片加载失败，点击重新生成',
     });
   },
