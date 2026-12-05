@@ -68,7 +68,7 @@
         wx:if="{{wxaCodeUrl}}"
         class="wxa-code-img"
         src="{{wxaCodeUrl}}"
-        data-code-url="{{wxaCodeUrl}}"
+        data-code-revision="{{wxaCodeImageRevision}}"
         mode="aspectFit"
         show-menu-by-longpress="{{true}}"
         bindtap="previewCode"

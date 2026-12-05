@@ -123,18 +123,21 @@ async function run() {
   const original = preview.page.loadWxaCode();
   preview.pending[0].resolve({ result: { code: 0, tempURL: 'test://expired' } });
   await original;
+  const oldImage = { currentTarget: { dataset: {
+    codeRevision: preview.page.data.wxaCodeImageRevision,
+  } } };
   preview.page.previewCode();
   assert.equal(preview.previews[0].current, 'test://expired');
   preview.previews[0].fail();
   assert.equal(preview.page.data.wxaCodeUrl, '', 'failed preview must expose the regenerate control');
   assert.ok(preview.page.data.wxaCodeError);
   const regenerate = preview.page.loadWxaCode();
-  preview.page.handleWxaCodeError({ currentTarget: { dataset: { codeUrl: 'test://expired' } } });
+  preview.page.handleWxaCodeError(oldImage);
   assert.equal(preview.page.data.wxaCodeLoading, true, 'a stale image error must leave the retry in flight');
   preview.pending[1].resolve({ result: { code: 0, tempURL: 'test://regenerated' } });
   await regenerate;
   assert.equal(preview.page.data.wxaCodeUrl, 'test://regenerated');
-  preview.page.handleWxaCodeError({ currentTarget: { dataset: { codeUrl: 'test://expired' } } });
+  preview.page.handleWxaCodeError(oldImage);
   assert.equal(preview.page.data.wxaCodeUrl, 'test://regenerated', 'a stale image error must keep the current QR');
 
   preview.page.previewCode();
@@ -143,7 +146,24 @@ async function run() {
   assert.equal(preview.page.data.wxaCodeUrl, 'test://regenerated', 'a preview failure from the hidden tab is stale');
   assert.deepEqual(preview.toasts, []);
 
-  console.log('Home QR lifecycle checks passed (9 scenarios).');
+  const cached = mountHome();
+  const cachedUrl = 'test://cached';
+  const firstImage = cached.page.loadWxaCode();
+  cached.pending[0].resolve({ result: { code: 0, tempURL: cachedUrl } });
+  await firstImage;
+  const failedImage = { currentTarget: { dataset: {
+    codeRevision: String(cached.page.data.wxaCodeImageRevision),
+  } } };
+  cached.page.handleWxaCodeError(failedImage);
+  assert.equal(cached.page.data.wxaCodeUrl, '', 'an error on the displayed image must expose retry');
+  const replacement = cached.page.loadWxaCode();
+  cached.pending[1].resolve({ result: { code: 0, tempURL: cachedUrl } });
+  await replacement;
+  cached.page.handleWxaCodeError(failedImage);
+  assert.equal(cached.page.data.wxaCodeUrl, cachedUrl, 'a late error must leave a new image at the same URL in place');
+  assert.equal(cached.page.data.wxaCodeError, '');
+
+  console.log('Home QR lifecycle checks passed (10 scenarios).');
 }
 
 run().catch((error) => {

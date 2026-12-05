@@ -35,6 +35,7 @@ Page({
     loading: true,
     error: '',
     wxaCodeUrl: '',
+    wxaCodeImageRevision: 0,
     wxaCodeLoading: false,
     wxaCodeError: '',
     codeVersionLabel: '',
@@ -188,7 +189,11 @@ Page({
       if (result.code !== 0 || !result.tempURL) {
         throw new Error(result.msg || '暂时无法生成小程序码');
       }
-      this.setData({ wxaCodeUrl: result.tempURL, wxaCodeLoading: false });
+      this.setData({
+        wxaCodeUrl: result.tempURL,
+        wxaCodeImageRevision: revision,
+        wxaCodeLoading: false,
+      });
     } catch (error) {
       if (revision !== this.wxaCodeRevision) return;
       console.error('小程序码加载失败', error);
@@ -217,7 +222,11 @@ Page({
   },
 
   handleWxaCodeError(event) {
-    this.discardWxaCode(event.currentTarget.dataset.codeUrl);
+    const revision = Number(event.currentTarget.dataset.codeRevision);
+    // The cloud cache can return the same URL for a replacement image.
+    if (revision === this.data.wxaCodeImageRevision) {
+      this.discardWxaCode(this.data.wxaCodeUrl);
+    }
   },
 
   discardWxaCode(url) {
